@@ -153,7 +153,8 @@ function htmlBloccoEvento(ev, da, a) {
   const t = TIPI[ev.tipo];
   const extra = ev.tipo === 'marghe' ? '<span class="nuvola">⛈️</span>' : '';
   return `<div class="blocco evento tipo-${ev.tipo}" style="top:${top}px;height:${alt}px" data-id="${esc(ev.id)}" tabindex="0" role="button" title="Clicca per modificare">
-    ${extra}<span>${t.e} ${esc(titoloEvento(ev))}${ev.settimanale ? ' 🔁' : ''}</span></div>`;
+    ${extra}<span>${t.e} ${esc(titoloEvento(ev))}${ev.settimanale ? ' 🔁' : ''}</span>
+    <button type="button" class="x" data-rimuovi="${esc(ev.id)}" title="Rimuovi" aria-label="Rimuovi impegno">✕</button></div>`;
 }
 
 function disegnaSettimana() {
@@ -222,14 +223,54 @@ function disegnaMese() {
       testo = '';
     }
     if (evs.some((ev) => ev.tipo === 'marghe')) cls.push('marghe');
-    const righe = evs.slice(0, 3).map((ev) => `<span class="ev-riga">${TIPI[ev.tipo].e} ${esc(titoloEvento(ev))}</span>`).join('');
+    const righe = evs.slice(0, 3).map((ev) => `<span class="ev-riga">${TIPI[ev.tipo].e} ${esc(titoloEvento(ev))} <button type="button" class="x" data-rimuovi="${esc(ev.id)}" title="Rimuovi" aria-label="Rimuovi impegno">✕</button></span>`).join('');
     const piu = evs.length > 3 ? `<span class="ev-riga">+${evs.length - 3} altri</span>` : '';
     h += `<div class="${cls.join(' ')}" data-data="${ymd(g)}" ${dow === 6 ? 'data-caffe="1"' : ''}><span class="n">${g.getDate()}</span><span class="e">${testo}</span>${righe}${piu}</div>`;
   }
   $('cal').innerHTML = h + '</div>';
 }
 
-function disegna() { (vista === 'sett' ? disegnaSettimana : disegnaMese)(); }
+function disegna() { (vista === 'sett' ? disegnaSettimana : disegnaMese)(); disegnaProssimi(); }
+
+// ---- Pannello "Prossimi impegni": modifica / rimuovi sempre a portata di mano ----
+function disegnaProssimi() {
+  const oggi = inizioGiorno(new Date());
+  const righe = [];
+  for (let i = 0; i < 14; i++) {
+    const g = new Date(oggi); g.setDate(oggi.getDate() + i);
+    const etichetta = i === 0 ? 'Oggi' : i === 1 ? 'Domani' : `${GIORNI[g.getDay()]} ${g.getDate()}/${g.getMonth() + 1}`;
+    const voci = eventiDelGiorno(g).map((ev) => ({ ev, da: ev.da }));
+    if (g.getDay() === 6) voci.push({ caffe: true, da: CAFFE_INIZIO });
+    voci.sort((x, y) => x.da - y.da);
+    for (const v of voci) {
+      if (v.caffe) {
+        righe.push(`<li class="p-riga p-caffe"><span class="p-e">☕</span><span class="p-info"><strong>${etichetta}</strong> ${pad(CAFFE_INIZIO)}:00–${pad(CAFFE_FINE)}:00 · Caffè con Giorgio</span>
+          <span class="p-az"><button type="button" data-p-caffe="1">✏️ Modifica</button><button type="button" class="pericolo" data-p-caffe="1">🗑️ Rimuovi</button></span></li>`);
+      } else {
+        const ev = v.ev, t = TIPI[ev.tipo];
+        const quando = t.giorno ? 'tutto il giorno' : `${pad(ev.da)}:00–${pad(ev.a)}:00`;
+        righe.push(`<li class="p-riga tipo-${ev.tipo}"><span class="p-e">${t.e}</span><span class="p-info"><strong>${etichetta}</strong> ${quando} · ${esc(titoloEvento(ev))}${ev.settimanale ? ' 🔁' : ''}</span>
+          <span class="p-az"><button type="button" data-p-mod="${esc(ev.id)}">✏️ Modifica</button><button type="button" class="pericolo" data-p-del="${esc(ev.id)}">🗑️ Rimuovi</button></span></li>`);
+      }
+    }
+  }
+  $('lista-prossimi').innerHTML = righe.join('');
+}
+
+// Conferma senza il confirm() del browser
+function conferma(testo, siFn) {
+  mostraEgg(`<h3>${esc(testo)}</h3><div class="riga bottoni"><button id="c-si" class="pericolo">Sì, rimuovi</button><button data-chiudi class="primario">No, tienilo</button></div>`);
+  $('c-si').onclick = () => { chiudiEgg(); siFn(); };
+}
+function rimuoviEvento(id) {
+  const ev = Store.eventi[id];
+  if (!ev) return;
+  const serie = ev.settimanale ? ' (e tutte le sue ripetizioni settimanali)' : '';
+  conferma(`Rimuovere «${titoloEvento(ev)}»${serie}?`, async () => {
+    try { await Store.elimina(id); toast(Store.modo === 'cloud' ? '🗑️ Rimosso! Tutti lo vedono subito' : '🗑️ Rimosso su questo dispositivo'); }
+    catch (err) { toast('⚠️ ' + messaggioErrore(err)); }
+  });
+}
 
 // ---- Navigazione ----
 function sposta(dir) {
@@ -259,6 +300,8 @@ function apriModale() {
 }
 const chiudiModale = () => { $('modale').hidden = true; };
 $('m-chiudi').onclick = chiudiModale;
+$('m-sposta').onclick = () => { chiudiModale(); tentaCaffe(); };
+$('m-rimuovi').onclick = () => { chiudiModale(); tentaCaffe(); };
 $('modale').onclick = (e) => { if (e.target === $('modale')) chiudiModale(); };
 
 // ---- Easter egg: il caffè non si tocca ----
@@ -374,8 +417,9 @@ function effettoMarghe() {
 function modaleMarghe(id) {
   const frase = FRASI_MARGHE[Math.floor(Math.random() * FRASI_MARGHE.length)];
   mostraEgg(`<div class="tazza grande">😈</div><h3>Sei proprio sicuro?</h3><p>${esc(frase)}</p>
-    <div class="riga bottoni"><button id="e-mod">Modifica</button><button data-chiudi class="pericolo">Lo accetto…</button></div>`, { scuro: true });
+    <div class="riga bottoni"><button id="e-mod">✏️ Modifica</button><button id="e-del" class="pericolo">🗑️ Rimuovi</button><button data-chiudi>Lo accetto…</button></div>`, { scuro: true });
   $('e-mod').onclick = () => { chiudiEgg(); if (Store.eventi[id]) apriForm({ id, ...Store.eventi[id] }); };
+  $('e-del').onclick = () => { chiudiEgg(); rimuoviEvento(id); };
 }
 
 // ---- Form impegni ----
@@ -482,6 +526,8 @@ $('f-elimina').onclick = async () => {
 
 // ---- Click sul calendario ----
 $('cal').addEventListener('click', (e) => {
+  const x = e.target.closest('[data-rimuovi]');
+  if (x) { e.stopPropagation(); rimuoviEvento(x.dataset.rimuovi); return; }
   if (e.target.closest('[data-az]')) { e.stopPropagation(); tentaCaffe(); return; }
   const evEl = e.target.closest('[data-id]');
   if (evEl) {
@@ -501,6 +547,13 @@ $('cal').addEventListener('click', (e) => {
   }
   const c = e.target.closest('.cella[data-data]');
   if (c) apriForm({ data: c.dataset.data });
+});
+$('prossimi').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.pCaffe) return tentaCaffe();
+  if (b.dataset.pDel) return rimuoviEvento(b.dataset.pDel);
+  if (b.dataset.pMod && Store.eventi[b.dataset.pMod]) apriForm({ id: b.dataset.pMod, ...Store.eventi[b.dataset.pMod] });
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { chiudiModale(); chiudiForm(); chiudiEgg(); }
