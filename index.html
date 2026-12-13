@@ -31,6 +31,7 @@
         <button id="prev" aria-label="Precedente">‹</button>
         <button id="oggi">Oggi</button>
         <button id="next" aria-label="Successivo">›</button>
+        <button id="ricarica" title="Ricarica i dati dal repo" aria-label="Ricarica i dati">🔄</button>
       </div>
       <h2 id="titolo" class="titolo"></h2>
       <div class="vista" role="tablist">
@@ -51,7 +52,34 @@
     </ul>
   </main>
 
-  <footer>Fatto con 💛 per Enrico — <span id="anno"></span><br><small id="modo"></small></footer>
+  <footer>Fatto con 💛 per Enrico — <span id="anno"></span><br><small id="modo"></small><br><button id="btn-chiave" class="link"></button></footer>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <div id="chiave-modale" class="modale" hidden>
+    <form id="chiave-form" class="modale-box form-box" aria-labelledby="k-h">
+      <h3 id="k-h">Serve la chiave 🔑</h3>
+      <p class="piccolo">Tutti possono guardare il calendario. Per modificarlo serve la <strong>chiave</strong> (un token GitHub). Resta solo su questo dispositivo.</p>
+      <label>Chiave
+        <input id="k-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+      </label>
+      <p id="k-err" class="errore-form" hidden></p>
+      <details class="piccolo">
+        <summary>Come creo la chiave?</summary>
+        <ol>
+          <li>Da loggato come <strong>UomoLepre</strong> apri <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a>.</li>
+          <li>Dai un nome (es. «calendario») e scegli la scadenza.</li>
+          <li><em>Repository access</em> → <em>Only select repositories</em> → <code>ilmioenrico</code>.</li>
+          <li><em>Permissions → Repository → Contents</em> → <strong>Read and write</strong>.</li>
+          <li><em>Generate token</em>, copialo e incollalo qui sopra.</li>
+        </ol>
+      </details>
+      <div class="riga bottoni">
+        <button type="submit" id="k-ok" class="primario">Verifica e salva</button>
+        <button type="button" id="k-annulla">Annulla</button>
+      </div>
+    </form>
+  </div>
 
   <div id="modale" class="modale" hidden>
     <div class="modale-box" role="dialog" aria-modal="true" aria-labelledby="m-titolo">
@@ -81,7 +109,7 @@
       <label class="check"><input id="f-sett" type="checkbox"> Ripeti ogni settimana</label>
       <p id="f-err" class="errore-form" hidden></p>
       <div class="riga bottoni">
-        <button type="submit" class="primario">Salva</button>
+        <button type="submit" id="f-salva" class="primario">Salva</button>
         <button type="button" id="f-elimina" class="pericolo" hidden>Elimina</button>
         <button type="button" id="f-annulla">Annulla</button>
       </div>
@@ -93,7 +121,6 @@
   </div>
 
   <canvas id="fx" aria-hidden="true"></canvas>
-  <script src="config.js"></script>
   <script src="store.js"></script>
   <script src="script.js"></script>
 </body>

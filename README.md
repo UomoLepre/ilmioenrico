@@ -12,12 +12,16 @@ Online: https://uomolepre.github.io/ilmioenrico/
 ## Prova in locale
 `python3 -m http.server` e apri http://localhost:8000
 
-## Condividere le modifiche con tutti (Firebase, gratis)
-Senza configurazione le modifiche restano nel browser di chi le fa ("modalità locale").
-Per condividerle:
-1. Crea un progetto su https://console.firebase.google.com e aggiungi una **web app**.
-2. Build → **Realtime Database** → crea database (europe-west1, modalità bloccata).
-3. Scheda **Regole**: incolla il contenuto di `database.rules.json` e pubblica.
-4. Copia `firebaseConfig` (con `databaseURL`) in `config.js` come `window.FIREBASE_CONFIG = {...}`.
+## Come funzionano le modifiche
+Gli impegni stanno nel file `eventi.json` di questo repo.
+- **Guardare**: tutti, senza login. Il sito legge il file dall'API di GitHub, quindi dopo un refresh (o col pulsante 🔄) si vede sempre l'ultima versione.
+- **Modificare**: serve la *chiave*. Ogni salvataggio fa un commit su `eventi.json` (es. «📅 Aggiunto: cena 2026-12-18 19-21»). Se due persone salvano insieme, il sito rilegge il file e riprova, senza sovrascrivere l'altro.
 
-Nota: non c'è login, quindi chi ha il link può modificare il calendario. Le regole limitano però cosa si può scrivere.
+### Creare la chiave (una volta sola)
+1. Da loggato come **UomoLepre** vai su https://github.com/settings/personal-access-tokens/new
+2. Nome a piacere, scegli la scadenza.
+3. *Repository access* → *Only select repositories* → `ilmioenrico`.
+4. *Permissions → Repository → Contents* → **Read and write**.
+5. *Generate token*, copialo, poi sul sito premi «🔑 Modalità modifica» (in fondo) e incollalo.
+
+La chiave resta solo nel browser di chi la inserisce (mai nel codice né nel repo). Chi non la ha può solo guardare. Se la chiave viene condivisa, chi la ha può modificare `eventi.json`: revocala da GitHub quando vuoi.

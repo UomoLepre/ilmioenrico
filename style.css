@@ -186,3 +186,16 @@ body.scuoti { animation: scossa .15s 4; }
 .barra { height: 22px; border-radius: 999px; background: #fff; border: 2px solid var(--caffe); overflow: hidden; margin: .8rem 0 .3rem; }
 .barra i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--oro1), var(--oro2)); }
 .errore { text-align: left; background: #111; color: #4cff7a; padding: 1rem; border-radius: 12px; font-size: .9rem; white-space: pre-wrap; margin: .5rem 0 1rem; }
+
+/* ===== Salvataggio nel repo ===== */
+button.link { background: none; box-shadow: none; padding: .2rem .5rem; text-decoration: underline; font-size: .85rem; opacity: .8; }
+button.link:hover { background: none; opacity: 1; transform: none; }
+button.bloccato { opacity: .75; }
+button:disabled { opacity: .6; cursor: wait; transform: none; }
+.piccolo { font-size: .88rem; }
+.piccolo ol { padding-left: 1.2rem; margin: .4rem 0; }
+.piccolo code { background: #0001; padding: 0 .3rem; border-radius: 6px; }
+details.piccolo summary { cursor: pointer; font-weight: 500; margin: .4rem 0; }
+#chiave-modale { z-index: 55; }
+.toast { position: fixed; left: 50%; bottom: 1.2rem; translate: -50% 0; z-index: 70; background: #3a2c2c; color: #fff; padding: .7rem 1.2rem; border-radius: 999px; box-shadow: 0 8px 24px #0005; animation: pop .3s; max-width: 92vw; text-align: center; }
+.toast[hidden] { display: none; }
