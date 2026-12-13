@@ -375,7 +375,7 @@ function modaleMarghe(id) {
   const frase = FRASI_MARGHE[Math.floor(Math.random() * FRASI_MARGHE.length)];
   mostraEgg(`<div class="tazza grande">😈</div><h3>Sei proprio sicuro?</h3><p>${esc(frase)}</p>
     <div class="riga bottoni"><button id="e-mod">Modifica</button><button data-chiudi class="pericolo">Lo accetto…</button></div>`, { scuro: true });
-  $('e-mod').onclick = () => { chiudiEgg(); conChiave(() => { if (Store.eventi[id]) apriForm({ id, ...Store.eventi[id] }); }); };
+  $('e-mod').onclick = () => { chiudiEgg(); if (Store.eventi[id]) apriForm({ id, ...Store.eventi[id] }); };
 }
 
 // ---- Form impegni ----
@@ -412,9 +412,9 @@ function apriForm(p = {}) {
 const chiudiForm = () => { $('form-modale').hidden = true; };
 $('f-annulla').onclick = chiudiForm;
 $('form-modale').addEventListener('click', (e) => { if (e.target === $('form-modale')) chiudiForm(); });
-$('aggiungi').onclick = () => conChiave(() => apriForm({ data: ymd(new Date()) }));
+$('aggiungi').onclick = () => apriForm({ data: ymd(new Date()) });
 
-// ---- Chiave di modifica + messaggi ----
+// ---- Messaggi ----
 let toastTimer = null;
 function toast(msg) {
   const t = $('toast');
@@ -423,60 +423,11 @@ function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, 4500);
 }
-const MESSAGGI_ERRORE = {
-  NO_CHIAVE: 'Serve la chiave 🔑 per modificare.',
-  CHIAVE_NON_VALIDA: 'La chiave non è valida o è scaduta. Premi «Modalità modifica» per inserirne una nuova.',
-  NO_PERMESSI: 'Questa chiave non può scrivere sul repo (serve «Contents: Read and write» su ilmioenrico).',
-  CONFLITTO: 'Qualcun altro stava modificando nello stesso momento: riprova tra un attimo.',
-  DATI_NON_VALIDI: 'Dati non validi: controlla giorno e orari.',
-  RETE: 'Problema di connessione con GitHub: riprova tra poco.'
-};
 function messaggioErrore(e) {
   console.error(e);
-  if (e && (e.codice === 'CHIAVE_NON_VALIDA' || e.codice === 'NO_CHIAVE')) { Store.esci(); aggiornaChiaveUI(); }
-  return MESSAGGI_ERRORE[(e && e.codice) || 'RETE'] || MESSAGGI_ERRORE.RETE;
+  if (e && e.codice === 'DATI_NON_VALIDI') return 'Dati non validi: controlla giorno e orari.';
+  return 'Non sono riuscito a salvare: controlla la connessione e riprova.';
 }
-
-let dopoChiave = null;
-function conChiave(azione) {
-  if (Store.haChiave()) { azione(); return; }
-  dopoChiave = azione;
-  $('k-token').value = '';
-  $('k-err').hidden = true;
-  $('chiave-modale').hidden = false;
-  $('k-token').focus();
-}
-const chiudiChiave = () => { $('chiave-modale').hidden = true; dopoChiave = null; };
-$('k-annulla').onclick = chiudiChiave;
-$('chiave-modale').addEventListener('click', (e) => { if (e.target === $('chiave-modale')) chiudiChiave(); });
-$('chiave-form').onsubmit = async (e) => {
-  e.preventDefault();
-  const ok = $('k-ok');
-  ok.disabled = true; ok.textContent = 'Verifico… ⏳';
-  try {
-    await Store.impostaChiave($('k-token').value);
-    const azione = dopoChiave;
-    $('chiave-modale').hidden = true;
-    dopoChiave = null;
-    aggiornaChiaveUI();
-    toast('🔓 Modalità modifica attiva');
-    if (azione) azione();
-  } catch (err) {
-    $('k-err').textContent = messaggioErrore(err);
-    $('k-err').hidden = false;
-  } finally {
-    ok.disabled = false; ok.textContent = 'Verifica e salva';
-  }
-};
-function aggiornaChiaveUI() {
-  $('btn-chiave').textContent = Store.haChiave() ? '🔓 Esci dalla modalità modifica' : '🔑 Modalità modifica';
-  $('aggiungi').classList.toggle('bloccato', !Store.haChiave());
-}
-$('btn-chiave').onclick = () => {
-  if (Store.haChiave()) { Store.esci(); aggiornaChiaveUI(); toast('🔒 Sei uscito dalla modalità modifica'); }
-  else conChiave(() => {});
-};
-$('ricarica').onclick = async () => { await Store.ricarica(); toast(Store.errore ? '⚠️ ' + Store.errore : '🔄 Dati aggiornati'); };
 
 $('form').onsubmit = async (e) => {
   e.preventDefault();
@@ -507,7 +458,7 @@ $('form').onsubmit = async (e) => {
     btn.disabled = false; btn.textContent = 'Salva';
   }
   chiudiForm();
-  toast('✅ Salvato! Gli altri lo vedono dopo un refresh');
+  toast(Store.modo === 'cloud' ? '✅ Salvato! Tutti lo vedono subito' : '✅ Salvato su questo dispositivo');
   if (tipo === 'marghe' && !eraMarghe) effettoMarghe();
   // porta la vista sul giorno salvato
   riferimento = daYmd(ev.data);
@@ -520,7 +471,7 @@ $('f-elimina').onclick = async () => {
   try {
     await Store.elimina(formId);
     chiudiForm();
-    toast('🗑️ Eliminato! Gli altri lo vedono dopo un refresh');
+    toast(Store.modo === 'cloud' ? '🗑️ Eliminato! Tutti lo vedono subito' : '🗑️ Eliminato su questo dispositivo');
   } catch (err) {
     $('f-err').textContent = messaggioErrore(err);
     $('f-err').hidden = false;
@@ -538,22 +489,21 @@ $('cal').addEventListener('click', (e) => {
     if (!ev) return;
     const id = evEl.dataset.id;
     if (ev.tipo === 'marghe') modaleMarghe(id);
-    else conChiave(() => { if (Store.eventi[id]) apriForm({ id, ...Store.eventi[id] }); });
+    else if (Store.eventi[id]) apriForm({ id, ...Store.eventi[id] });
     return;
   }
   if (e.target.closest('[data-caffe]')) { apriModale(); return; }
   const g = e.target.closest('.giorno');
   if (g) {
     const y = e.clientY - g.getBoundingClientRect().top;
-    const p = { data: g.dataset.data, da: ORA_MIN + Math.floor(y / PX_ORA) };
-    conChiave(() => apriForm(p));
+    apriForm({ data: g.dataset.data, da: ORA_MIN + Math.floor(y / PX_ORA) });
     return;
   }
   const c = e.target.closest('.cella[data-data]');
-  if (c) { const p = { data: c.dataset.data }; conChiave(() => apriForm(p)); }
+  if (c) apriForm({ data: c.dataset.data });
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { chiudiModale(); chiudiForm(); chiudiEgg(); chiudiChiave(); }
+  if (e.key === 'Escape') { chiudiModale(); chiudiForm(); chiudiEgg(); }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-caffe], [data-id]')) { e.preventDefault(); e.target.click(); }
 });
 
@@ -616,11 +566,9 @@ function frame() {
 function aggiornaTutto() {
   disegna();
   aggiornaStato();
-  const quando = Store.aggiornatoAlle ? `${pad(Store.aggiornatoAlle.getHours())}:${pad(Store.aggiornatoAlle.getMinutes())}` : null;
-  $('modo').textContent = Store.errore
-    ? `⚠️ ${Store.errore}${quando ? ' · ultimo aggiornamento ' + quando : ''}`
-    : quando ? `☁️ Dati dal repo · aggiornati alle ${quando}` : '⏳ Carico i dati…';
-  aggiornaChiaveUI();
+  $('modo').textContent = Store.modo === 'cloud'
+    ? '☁️ Calendario condiviso: le modifiche le vedono tutti, subito'
+    : `💾 Modalità locale: le modifiche restano su questo dispositivo${Store.errore ? ' (' + Store.errore + ')' : ''}`;
 }
 $('anno').textContent = new Date().getFullYear();
 aggiornaTutto();

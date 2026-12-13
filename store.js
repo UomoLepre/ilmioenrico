@@ -1,31 +1,18 @@
 'use strict';
-// Store degli impegni: i dati vivono nel file `eventi.json` del repo GitHub.
-//  - Lettura: per tutti, senza login (API GitHub, sempre l'ultima versione).
-//  - Scrittura: serve una "chiave" (token GitHub fine-grained con Contents: Read and write
-//    solo su questo repo), salvata nel localStorage del browser e mai nel codice.
-// Il "Caffè con Giorgio" NON è nei dati: è fisso nel codice, quindi non si può cancellare.
+// Store degli impegni: Firebase Realtime Database (condiviso, tempo reale, modificabile da tutti).
+// Se Firebase non è configurato o non risponde, ripiega su localStorage (solo questo dispositivo).
+// Il "Caffè con Giorgio" NON è nel database: è fisso nel codice, quindi non si può cancellare.
 (function () {
-  const REPO = 'UomoLepre/ilmioenrico';
-  const FILE = 'eventi.json';
-  const BRANCH = 'main';
-  const API = `https://api.github.com/repos/${REPO}/contents/${FILE}`;
-  const LS_TOKEN = 'enrico-token';
+  const LS = 'enrico-eventi';
+  const FB_VERSION = '10.12.2';
   const TIPI_OK = ['cena', 'aperitivo', 'giochi', 'palestra', 'cinema', 'calcetto', 'ferie', 'malato', 'custom', 'marghe'];
 
-  const Store = { modo: 'repo', eventi: {}, aggiornatoAlle: null, errore: null, onChange() {} };
+  const Store = { modo: 'locale', eventi: {}, aggiornatoAlle: null, errore: null, onChange() {} };
+  let fb = null;
 
   const err = (codice) => Object.assign(new Error(codice), { codice });
-  const token = () => { try { return localStorage.getItem(LS_TOKEN) || ''; } catch (e) { return ''; } };
 
-  // base64 sicuro per UTF-8 (emoji incluse)
-  const codifica = (txt) => {
-    let bin = '';
-    new TextEncoder().encode(txt).forEach((b) => { bin += String.fromCharCode(b); });
-    return btoa(bin);
-  };
-  const decodifica = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
-
-  // Tiene solo impegni validi: i dati arrivano da un file pubblico, non ci si fida.
+  // Tiene solo impegni validi: i dati arrivano da un database pubblico, non ci si fida.
   function pulisciEv(ev) {
     if (!ev || typeof ev !== 'object') return null;
     const { data, tipo, da, a, titolo, settimanale } = ev;
@@ -38,117 +25,71 @@
     const out = {};
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
     for (const [id, ev] of Object.entries(obj)) {
-      if (!/^[A-Za-z0-9-]{1,40}$/.test(id)) continue;
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(id) || id.startsWith('__')) continue;
       const ok = pulisciEv(ev);
       if (ok) out[id] = ok;
     }
     return out;
   }
-  const descrivi = (ev) => `${ev.tipo} ${ev.data} ${ev.da}-${ev.a}${ev.titolo ? ' "' + ev.titolo + '"' : ''}${ev.settimanale ? ' (ogni settimana)' : ''}`;
 
-  // ---- Lettura pubblica ----
-  async function leggiPubblico() {
-    try {
-      const r = await fetch(`${API}?ref=${BRANCH}&t=${Date.now()}`, { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' });
-      if (r.status === 404) return {};
-      if (r.ok) return pulisci(JSON.parse(await r.text()));
-    } catch (e) { /* si prova il fallback */ }
-    // Fallback (es. limite di richieste dell'API): il file servito da Pages, può essere indietro di qualche minuto.
-    const r2 = await fetch(`${FILE}?v=${Date.now()}`, { cache: 'no-store' });
-    if (!r2.ok) throw err('RETE');
-    return pulisci(await r2.json());
-  }
+  const leggiLocale = () => { try { return pulisci(JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) { return {}; } };
+  const scriviLocale = () => localStorage.setItem(LS, JSON.stringify(Store.eventi));
 
-  Store.ricarica = async function () {
-    try {
-      Store.eventi = await leggiPubblico();
-      Store.aggiornatoAlle = new Date();
-      Store.errore = null;
-    } catch (e) {
-      Store.errore = 'Non riesco a leggere i dati dal repo';
-    }
+  function usaLocale(motivo) {
+    Store.modo = 'locale';
+    Store.errore = motivo || null;
+    fb = null;
+    Store.eventi = leggiLocale();
+    Store.aggiornatoAlle = new Date();
     Store.onChange();
-  };
+  }
 
   Store.init = async function (cb) {
     Store.onChange = cb;
-    await Store.ricarica();
-    setInterval(() => { if (!document.hidden) Store.ricarica(); }, 5 * 60 * 1000);
-  };
-
-  // ---- Chiave ----
-  Store.haChiave = () => !!token();
-  Store.esci = () => { try { localStorage.removeItem(LS_TOKEN); } catch (e) { /* niente */ } };
-  Store.impostaChiave = async function (tok) {
-    tok = (tok || '').trim();
-    if (!tok) throw err('CHIAVE_NON_VALIDA');
-    let r;
+    const cfg = window.FIREBASE_CONFIG;
+    if (!(cfg && cfg.databaseURL)) { usaLocale(); return; }
     try {
-      r = await fetch(`https://api.github.com/repos/${REPO}`, { headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + tok }, cache: 'no-store' });
-    } catch (e) { throw err('RETE'); }
-    if (r.status === 401 || r.status === 404) throw err('CHIAVE_NON_VALIDA');
-    if (!r.ok) throw err('RETE');
-    const j = await r.json();
-    if (j.permissions && j.permissions.push === false) throw err('NO_PERMESSI');
-    localStorage.setItem(LS_TOKEN, tok);
-  };
-
-  // ---- Scrittura: rilegge il file, applica la modifica, fa commit. Riprova se qualcuno ha scritto nel frattempo ----
-  async function scrivi(applica) {
-    const tok = token();
-    if (!tok) throw err('NO_CHIAVE');
-    const auth = { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + tok };
-    for (let tentativo = 0; tentativo < 3; tentativo++) {
-      let r;
-      try { r = await fetch(`${API}?ref=${BRANCH}&t=${Date.now()}`, { headers: auth, cache: 'no-store' }); } catch (e) { throw err('RETE'); }
-      let sha, dati = {};
-      if (r.status === 401) throw err('CHIAVE_NON_VALIDA');
-      if (r.status === 403) throw err('NO_PERMESSI');
-      if (r.ok) {
-        const j = await r.json();
-        sha = j.sha;
-        try { dati = pulisci(JSON.parse(decodifica(j.content))); } catch (e) { dati = {}; }
-      } else if (r.status !== 404) throw err('RETE');
-
-      const messaggio = applica(dati);
-      const body = { message: messaggio, content: codifica(JSON.stringify(dati, null, 2) + '\n'), branch: BRANCH };
-      if (sha) body.sha = sha;
-
-      let p;
-      try { p = await fetch(API, { method: 'PUT', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch (e) { throw err('RETE'); }
-      if (p.ok) {
-        Store.eventi = dati;
+      const base = `https://www.gstatic.com/firebasejs/${FB_VERSION}/`;
+      const app = await import(base + 'firebase-app.js');
+      const db = await import(base + 'firebase-database.js');
+      const d = db.getDatabase(app.initializeApp(cfg));
+      const r = db.ref(d, 'eventi');
+      fb = { db, d, r };
+      Store.modo = 'cloud';
+      db.onValue(r, (snap) => {
+        Store.eventi = pulisci(snap.val());
         Store.aggiornatoAlle = new Date();
         Store.errore = null;
         Store.onChange();
-        return;
-      }
-      if (p.status === 401) throw err('CHIAVE_NON_VALIDA');
-      if (p.status === 403) throw err('NO_PERMESSI');
-      if (p.status !== 409 && p.status !== 422) throw err('RETE');
-      // 409/422: file cambiato nel frattempo → si rilegge e si riprova
+      }, (e) => { console.error('Firebase:', e); usaLocale('Database condiviso non raggiungibile'); });
+    } catch (e) {
+      console.error('Firebase non disponibile:', e);
+      usaLocale('Database condiviso non raggiungibile');
     }
-    throw err('CONFLITTO');
-  }
+  };
 
   Store.salva = async function (id, ev) {
-    id = id || 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     const pulito = pulisciEv(ev);
     if (!pulito) throw err('DATI_NON_VALIDI');
-    await scrivi((dati) => {
-      const nuovo = !dati[id];
-      dati[id] = pulito;
-      return `${nuovo ? '📅 Aggiunto' : '✏️ Modificato'}: ${descrivi(pulito)}`;
-    });
+    id = id || 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    if (fb) {
+      try { await fb.db.set(fb.db.ref(fb.d, 'eventi/' + id), pulito); } catch (e) { console.error(e); throw err('RETE'); }
+    } else {
+      Store.eventi[id] = pulito;
+      scriviLocale();
+      Store.onChange();
+    }
     return id;
   };
 
   Store.elimina = async function (id) {
-    await scrivi((dati) => {
-      const vecchio = dati[id];
-      delete dati[id];
-      return `🗑️ Eliminato: ${vecchio ? descrivi(vecchio) : id}`;
-    });
+    if (fb) {
+      try { await fb.db.remove(fb.db.ref(fb.d, 'eventi/' + id)); } catch (e) { console.error(e); throw err('RETE'); }
+    } else {
+      delete Store.eventi[id];
+      scriviLocale();
+      Store.onChange();
+    }
   };
 
   window.Store = Store;

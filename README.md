@@ -12,16 +12,13 @@ Online: https://uomolepre.github.io/ilmioenrico/
 ## Prova in locale
 `python3 -m http.server` e apri http://localhost:8000
 
+
 ## Come funzionano le modifiche
-Gli impegni stanno nel file `eventi.json` di questo repo.
-- **Guardare**: tutti, senza login. Il sito legge il file dall'API di GitHub, quindi dopo un refresh (o col pulsante 🔄) si vede sempre l'ultima versione.
-- **Modificare**: serve la *chiave*. Ogni salvataggio fa un commit su `eventi.json` (es. «📅 Aggiunto: cena 2026-12-18 19-21»). Se due persone salvano insieme, il sito rilegge il file e riprova, senza sovrascrivere l'altro.
+Gli impegni stanno in un **Firebase Realtime Database** (gratis). **Chiunque** può aggiungere, modificare ed eliminare impegni, senza login: tutti vedono le modifiche subito, anche senza refresh.
 
-### Creare la chiave (una volta sola)
-1. Da loggato come **UomoLepre** vai su https://github.com/settings/personal-access-tokens/new
-2. Nome a piacere, scegli la scadenza.
-3. *Repository access* → *Only select repositories* → `ilmioenrico`.
-4. *Permissions → Repository → Contents* → **Read and write**.
-5. *Generate token*, copialo, poi sul sito premi «🔑 Modalità modifica» (in fondo) e incollalo.
+- Le regole (`database.rules.json`) accettano solo impegni validi: tipo ammesso, orari 0–24, titolo max 60 caratteri, nessun campo extra.
+- Il **Caffè con Giorgio** non è nel database: è fisso nel codice, quindi nessuno può toglierlo (e ogni tentativo scatena un easter egg).
+- La config in `config.js` non è un segreto: la sicurezza sta nelle regole.
+- Se il database non risponde, il sito ripiega sulla «modalità locale» (modifiche solo su quel dispositivo).
 
-La chiave resta solo nel browser di chi la inserisce (mai nel codice né nel repo). Chi non la ha può solo guardare. Se la chiave viene condivisa, chi la ha può modificare `eventi.json`: revocala da GitHub quando vuoi.
+Aggiornare le regole: `npx firebase-tools deploy --only database` (progetto in `.firebaserc`).
