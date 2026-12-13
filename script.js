@@ -18,7 +18,31 @@ const FRASI = [
 ];
 const EMOJI_FX = ['☕', '🥐', '💛', '✨', '🍪', '💖'];
 
+// Tipi di impegno. `giorno: true` = occupa tutta la giornata e sostituisce il lavoro.
+const TIPI = {
+  cena:      { e: '🍕', n: 'Cena', s: 'a cena' },
+  aperitivo: { e: '🍻', n: 'Aperitivo', s: 'a un aperitivo' },
+  giochi:    { e: '🎮', n: 'Serata giochi', s: 'a giocare' },
+  palestra:  { e: '🏋️', n: 'Palestra', s: 'in palestra' },
+  cinema:    { e: '🎬', n: 'Cinema', s: 'al cinema' },
+  calcetto:  { e: '⚽', n: 'Calcetto', s: 'a calcetto' },
+  ferie:     { e: '🏖️', n: 'Ferie', s: 'in ferie', giorno: true },
+  malato:    { e: '🤒', n: 'Malato', s: 'a letto malato', giorno: true },
+  custom:    { e: '📝', n: 'Altro impegno', s: 'impegnato' },
+  marghe:    { e: '💀', n: 'Appuntamento con Marghe', s: null }
+};
+
+const FRASI_MARGHE = [
+  'Il caffè con Giorgio non ti avrebbe mai fatto questo. 💀',
+  'Ultimo avviso: dopo di questo, niente sarà più come prima. ⛈️',
+  'Il cielo si fa scuro… porta un ombrello e tanta pazienza. 🌧️',
+  'Lo segno in calendario, ma con l\'inchiostro nero. 🖤',
+  'Sei proprio sicuro? Le zanzare ti aspettano. 🦟',
+  'Qui non c\'è cornetto che tenga. 🥐❌'
+];
+
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let vista = 'sett';
 let riferimento = new Date();
 
@@ -31,12 +55,46 @@ function lunediDi(d) {
 }
 const stessoGiorno = (a, b) => a.toDateString() === b.toDateString();
 const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const daYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 
-function tipoAlle(d) {
+// ---- Impegni extra (dallo Store) ----
+const eventoAttivoIl = (ev, g) => ev.settimanale
+  ? ymd(g) >= ev.data && daYmd(ev.data).getDay() === g.getDay()
+  : ymd(g) === ev.data;
+
+// Il caffè del sabato è intoccabile: nessun impegno può coprirlo (anche se scritto a mano nel database).
+function copreCaffe(ev, dow) {
+  if (dow !== 6) return false;
+  const t = TIPI[ev.tipo];
+  return !!(t && t.giorno) || (ev.da < CAFFE_FINE && ev.a > CAFFE_INIZIO);
+}
+
+function eventiDelGiorno(g) {
+  return Object.entries(Store.eventi)
+    .map(([id, ev]) => ({ id, ...ev }))
+    .filter((ev) => TIPI[ev.tipo] && eventoAttivoIl(ev, g) && !copreCaffe(ev, g.getDay()))
+    .sort((a, b) => a.da - b.da);
+}
+
+const titoloEvento = (ev) => ev.tipo === 'marghe' ? TIPI.marghe.n : (ev.titolo || TIPI[ev.tipo].n);
+
+function statoAlle(d) {
   const g = d.getDay(), h = d.getHours() + d.getMinutes() / 60;
-  if (g === 6 && h >= CAFFE_INIZIO && h < CAFFE_FINE) return 'caffe';
-  if (g >= 1 && g <= 5 && h >= ORA_INIZIO_LAVORO && h < ORA_FINE_LAVORO) return 'lavoro';
-  return 'libero';
+  if (g === 6 && h >= CAFFE_INIZIO && h < CAFFE_FINE) {
+    return { classe: 'caffe', testo: '☕ Enrico adesso è al caffè con Giorgio! Non disturbare 💛' };
+  }
+  for (const ev of eventiDelGiorno(d)) {
+    const t = TIPI[ev.tipo];
+    if (t.giorno || (h >= ev.da && h < ev.a)) {
+      if (ev.tipo === 'marghe') return { classe: 'marghe', testo: '💀 Enrico è all\'appuntamento con Marghe… pregate per lui' };
+      return { classe: 'evento', testo: `${t.e} Enrico adesso è ${t.s}${ev.titolo ? ' (' + ev.titolo + ')' : ''}!` };
+    }
+  }
+  if (g >= 1 && g <= 5 && h >= ORA_INIZIO_LAVORO && h < ORA_FINE_LAVORO) {
+    return { classe: 'lavoro', testo: '💼 Enrico adesso è al lavoro (si riposa alle 18!)' };
+  }
+  return { classe: 'libero', testo: '🟢 Enrico adesso è disponibile!' };
 }
 
 function prossimoCaffe(adesso) {
@@ -50,20 +108,17 @@ function prossimoCaffe(adesso) {
 // ---- Intestazione: stato live + countdown ----
 function aggiornaStato() {
   const ora = new Date();
-  const t = tipoAlle(ora);
+  const st = statoAlle(ora);
   const el = $('stato');
-  el.className = 'stato ' + t;
-  el.textContent = {
-    libero: '🟢 Enrico adesso è disponibile!',
-    lavoro: '💼 Enrico adesso è al lavoro (si riposa alle 18!)',
-    caffe: '☕ Enrico adesso è al caffè con Giorgio! Non disturbare 💛'
-  }[t];
+  el.className = 'stato ' + st.classe;
+  el.textContent = st.testo;
 
-  $('banner').hidden = t !== 'caffe';
-  if (t === 'caffe' && !aggiornaStato.festeggiato) { aggiornaStato.festeggiato = true; coriandoli(90); }
+  const inCaffe = st.classe === 'caffe';
+  $('banner').hidden = !inCaffe;
+  if (inCaffe && !aggiornaStato.festeggiato) { aggiornaStato.festeggiato = true; coriandoli(90); }
 
   const cd = $('countdown');
-  if (t === 'caffe') { cd.textContent = 'Il caffè è in corso… goditelo! ☕'; return; }
+  if (inCaffe) { cd.textContent = 'Il caffè è in corso… goditelo! ☕'; return; }
   const diff = prossimoCaffe(ora) - ora;
   const g = Math.floor(diff / 864e5), h = Math.floor(diff % 864e5 / 36e5), m = Math.floor(diff % 36e5 / 6e4);
   const parti = [];
@@ -91,6 +146,16 @@ function blocchiGiorno(g) {
   return b;
 }
 
+function htmlBloccoEvento(ev, da, a) {
+  const top = (Math.max(da, ORA_MIN) - ORA_MIN) * PX_ORA;
+  const alt = (Math.min(a, ORA_MAX) - Math.max(da, ORA_MIN)) * PX_ORA - 2;
+  if (alt <= 0) return '';
+  const t = TIPI[ev.tipo];
+  const extra = ev.tipo === 'marghe' ? '<span class="nuvola">⛈️</span>' : '';
+  return `<div class="blocco evento tipo-${ev.tipo}" style="top:${top}px;height:${alt}px" data-id="${esc(ev.id)}" tabindex="0" role="button" title="Clicca per modificare">
+    ${extra}<span>${t.e} ${esc(titoloEvento(ev))}${ev.settimanale ? ' 🔁' : ''}</span></div>`;
+}
+
 function disegnaSettimana() {
   const lun = lunediDi(riferimento);
   const dom = new Date(lun); dom.setDate(lun.getDate() + 6);
@@ -106,16 +171,24 @@ function disegnaSettimana() {
   for (let o = ORA_MIN; o < ORA_MAX; o++) h += `<div class="ora">${pad(o)}:00</div>`;
   h += '</div>';
   for (const g of giorni) {
-    h += `<div class="giorno ${stessoGiorno(g, new Date()) ? 'oggi' : ''}" style="height:${(ORA_MAX - ORA_MIN) * PX_ORA}px">`;
-    for (const b of blocchiGiorno(g)) {
-      const top = (b.da - ORA_MIN) * PX_ORA, alt = (b.a - b.da) * PX_ORA - 2;
-      if (b.tipo === 'caffe') {
-        h += `<div class="blocco caffe" style="top:${top}px;height:${alt}px" data-caffe="1" tabindex="0" role="button" aria-label="Caffè con Giorgio, sabato mattina">
-          <div class="tazza"><span class="vapore"></span><span class="vapore v2"></span><span class="vapore v3"></span>☕</div>
-          <div>${b.testo}</div><small>${pad(CAFFE_INIZIO)}:00 – ${pad(CAFFE_FINE)}:00</small></div>`;
-      } else {
-        h += `<div class="blocco ${b.tipo}" style="top:${top}px;height:${alt}px">${b.testo}</div>`;
+    h += `<div class="giorno ${stessoGiorno(g, new Date()) ? 'oggi' : ''}" data-data="${ymd(g)}" style="height:${(ORA_MAX - ORA_MIN) * PX_ORA}px">`;
+    const evs = eventiDelGiorno(g);
+    const intero = evs.find((ev) => TIPI[ev.tipo].giorno);
+    if (intero) {
+      h += htmlBloccoEvento(intero, ORA_MIN, ORA_MAX);
+    } else {
+      for (const b of blocchiGiorno(g)) {
+        const top = (b.da - ORA_MIN) * PX_ORA, alt = (b.a - b.da) * PX_ORA - 2;
+        if (b.tipo === 'caffe') {
+          h += `<div class="blocco caffe" style="top:${top}px;height:${alt}px" data-caffe="1" tabindex="0" role="button" aria-label="Caffè con Giorgio, sabato mattina">
+            <div class="tazza"><span class="vapore"></span><span class="vapore v2"></span><span class="vapore v3"></span>☕</div>
+            <div>${b.testo}</div><small>${pad(CAFFE_INIZIO)}:00 – ${pad(CAFFE_FINE)}:00</small>
+            <div class="azioni"><button type="button" data-az="mod" title="Modifica" aria-label="Modifica il caffè">✏️</button><button type="button" data-az="del" title="Elimina" aria-label="Elimina il caffè">🗑️</button></div></div>`;
+        } else {
+          h += `<div class="blocco ${b.tipo}" style="top:${top}px;height:${alt}px">${b.testo}</div>`;
+        }
       }
+      for (const ev of evs) h += htmlBloccoEvento(ev, ev.da, ev.a);
     }
     h += '</div>';
   }
@@ -134,13 +207,24 @@ function disegnaMese() {
     if (i >= 35 && g.getMonth() !== mese) break;
     const dow = g.getDay();
     const cls = ['cella'];
-    let testo = '🌿 Libero dopo le 18';
+    let testo;
     if (g.getMonth() !== mese) cls.push('fuori');
     if (stessoGiorno(g, new Date())) cls.push('oggi');
     if (dow >= 1 && dow <= 5) { cls.push('lav'); testo = '💼 Lavoro 9–18<br>🌿 Libero dopo'; }
     else if (dow === 6) { cls.push('sab'); testo = 'Caffè con Giorgio'; }
     else testo = '🌿 Disponibile';
-    h += `<div class="${cls.join(' ')}" ${dow === 6 ? 'data-caffe="1"' : ''}><span class="n">${g.getDate()}</span><span class="e">${testo}</span></div>`;
+
+    const evs = eventiDelGiorno(g);
+    if (evs.some((ev) => TIPI[ev.tipo].giorno)) {
+      const i = cls.indexOf('lav');
+      if (i >= 0) cls.splice(i, 1);
+      cls.push('giorno-ev');
+      testo = '';
+    }
+    if (evs.some((ev) => ev.tipo === 'marghe')) cls.push('marghe');
+    const righe = evs.slice(0, 3).map((ev) => `<span class="ev-riga">${TIPI[ev.tipo].e} ${esc(titoloEvento(ev))}</span>`).join('');
+    const piu = evs.length > 3 ? `<span class="ev-riga">+${evs.length - 3} altri</span>` : '';
+    h += `<div class="${cls.join(' ')}" data-data="${ymd(g)}" ${dow === 6 ? 'data-caffe="1"' : ''}><span class="n">${g.getDate()}</span><span class="e">${testo}</span>${righe}${piu}</div>`;
   }
   $('cal').innerHTML = h + '</div>';
 }
@@ -176,11 +260,220 @@ function apriModale() {
 const chiudiModale = () => { $('modale').hidden = true; };
 $('m-chiudi').onclick = chiudiModale;
 $('modale').onclick = (e) => { if (e.target === $('modale')) chiudiModale(); };
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') chiudiModale();
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.caffe) { e.preventDefault(); apriModale(); }
+
+// ---- Easter egg: il caffè non si tocca ----
+let tentativi = 0;
+let timerEgg = null;
+
+function mostraEgg(html, opzioni = {}) {
+  clearInterval(timerEgg);
+  const box = $('egg-box');
+  box.className = 'modale-box' + (opzioni.scuro ? ' scuro' : '');
+  box.innerHTML = html;
+  $('egg').hidden = false;
+  box.querySelectorAll('[data-chiudi]').forEach((b) => { b.onclick = chiudiEgg; });
+  if (opzioni.scuoti) scuoti();
+}
+function chiudiEgg() { clearInterval(timerEgg); $('egg').hidden = true; }
+$('egg').addEventListener('click', (e) => { if (e.target === $('egg')) chiudiEgg(); });
+
+function scuoti() {
+  document.body.classList.add('scuoti');
+  setTimeout(() => document.body.classList.remove('scuoti'), 700);
+}
+function rendiScappa(btn) {
+  const sposta = (e) => {
+    if (e && e.cancelable) e.preventDefault();
+    const a = btn.parentElement;
+    btn.style.left = Math.random() * Math.max(0, a.clientWidth - btn.offsetWidth) + 'px';
+    btn.style.top = Math.random() * Math.max(0, a.clientHeight - btn.offsetHeight) + 'px';
+  };
+  ['pointerenter', 'pointerdown', 'focus', 'click'].forEach((ev) => btn.addEventListener(ev, sposta));
+}
+
+const EGG = [
+  function scappa() {
+    mostraEgg(`<h3>Eliminare il caffè con Giorgio? 🥺</h3>
+      <div class="egg-area"><button id="e-si" class="pericolo scappa">Sì, elimina</button><button data-chiudi class="primario no-fisso">No, tienilo ☕</button></div>`);
+    rendiScappa($('e-si'));
+  },
+  function progresso() {
+    mostraEgg(`<h3>Eliminazione in corso…</h3>
+      <div class="barra"><i id="e-b"></i></div><p id="e-t">0%</p>`);
+    let p = 0, fermo = 0;
+    timerEgg = setInterval(() => {
+      if (p < 99) { p += p < 90 ? 3 : 1; $('e-b').style.width = p + '%'; $('e-t').textContent = p + '%'; return; }
+      if (++fermo < 12) return;
+      clearInterval(timerEgg);
+      $('e-t').innerHTML = '❌ <strong>Annullato da Giorgio.</strong> Bel tentativo ☕';
+      $('egg-box').insertAdjacentHTML('beforeend', '<button data-chiudi class="primario">Ok, scusa 😅</button>');
+      $('egg-box').querySelector('[data-chiudi]').onclick = chiudiEgg;
+      scuoti();
+    }, 70);
+  },
+  function corte() {
+    mostraEgg(`<div class="tazza grande">⚖️</div><h3>Richiesta respinta dalla Suprema Corte del Caffè</h3>
+      <p>Sentenza n. 418: il caffè del sabato è patrimonio dell'umanità e non può essere cancellato.</p>
+      <button data-chiudi class="primario">Mi inchino 🙇</button>`, { scuoti: true });
+  },
+  function teiera() {
+    mostraEgg(`<pre class="errore">ERRORE 418
+Sono una caffettiera ☕
+
+Impossibile eliminare "Caffè con Giorgio":
+risorsa protetta dall'amicizia.
+(codice: AMICI_PER_SEMPRE)</pre>
+      <button data-chiudi class="primario">Capito</button>`, { scuoti: true });
+  },
+  function moltiplica() {
+    mostraEgg(`<div class="tazza grande">☕☕☕</div><h3>Hai provato a toglierne uno…</h3>
+      <p>…e adesso ce ne sono <strong>100</strong>! 🎉</p>
+      <button data-chiudi class="primario">Ops 😂</button>`);
+    pioggiaEmoji(100, ['☕']);
+  },
+  function ciTieni() {
+    mostraEgg(`<h3>Enrico, ma ci tieni o no? 🥺</h3><p>Giorgio ti guarda con occhi lucidi…</p>
+      <div class="egg-area"><button data-chiudi class="primario grande-btn no-fisso" style="left:0">Sì, ci tengo 💛</button><button id="e-no" class="scappa">No</button></div>`);
+    rendiScappa($('e-no'));
+    coriandoli(60);
+  }
+];
+
+function tentaCaffe() {
+  const i = tentativi % EGG.length; // il 6° tentativo è sempre "ci tieni o no?"
+  tentativi++;
+  EGG[i]();
+}
+function slotDiGiorgio() {
+  mostraEgg(`<div class="tazza grande">🚫☕</div><h3>Quello slot è di Giorgio</h3>
+    <p>Il sabato dalle 9 alle 12 è suo da sempre e per sempre. Scegli un altro momento!</p>
+    <button data-chiudi class="primario">Va bene 🫡</button>`, { scuoti: true });
+}
+
+// ---- Appuntamento con Marghe: brutto e cattivo ----
+function trombone() {
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    [[196, 0], [185, .45], [175, .9], [147, 1.35]].forEach(([f, t], i) => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sawtooth'; o.frequency.value = f;
+      g.gain.setValueAtTime(.0001, ac.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(.18, ac.currentTime + t + .05);
+      g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + t + (i === 3 ? 1.2 : .42));
+      o.connect(g).connect(ac.destination);
+      o.start(ac.currentTime + t); o.stop(ac.currentTime + t + 1.3);
+    });
+  } catch (e) { /* audio non disponibile */ }
+}
+function effettoMarghe() {
+  document.body.classList.add('grigio');
+  setTimeout(() => document.body.classList.remove('grigio'), 2200);
+  pioggiaEmoji(70, ['🌧️', '💀', '🦟', '⛈️']);
+  trombone();
+}
+function modaleMarghe(id) {
+  const frase = FRASI_MARGHE[Math.floor(Math.random() * FRASI_MARGHE.length)];
+  mostraEgg(`<div class="tazza grande">😈</div><h3>Sei proprio sicuro?</h3><p>${esc(frase)}</p>
+    <div class="riga bottoni"><button id="e-mod">Modifica</button><button data-chiudi class="pericolo">Lo accetto…</button></div>`, { scuro: true });
+  $('e-mod').onclick = () => { chiudiEgg(); apriForm({ id, ...Store.eventi[id] }); };
+}
+
+// ---- Form impegni ----
+const ORE_OPZ = (da, a) => Array.from({ length: a - da + 1 }, (_, i) => `<option value="${da + i}">${pad(da + i)}:00</option>`).join('');
+$('f-tipo').innerHTML = Object.entries(TIPI).map(([k, t]) => `<option value="${k}">${t.e} ${t.n}</option>`).join('');
+$('f-da').innerHTML = ORE_OPZ(0, 23);
+$('f-a').innerHTML = ORE_OPZ(1, 24);
+let formId = null;
+
+function aggiornaCampiForm() {
+  const t = TIPI[$('f-tipo').value];
+  $('f-ore').hidden = !!t.giorno;
+  $('f-titolo').placeholder = $('f-tipo').value === 'marghe' ? '(il titolo è già abbastanza eloquente)' : $('f-tipo').value === 'custom' ? 'Cosa fa Enrico?' : 'Es. con i ragazzi';
+  $('f-titolo').disabled = $('f-tipo').value === 'marghe';
+}
+$('f-tipo').onchange = aggiornaCampiForm;
+
+function apriForm(p = {}) {
+  formId = p.id || null;
+  $('f-titolo-h').textContent = formId ? 'Modifica impegno' : 'Nuovo impegno';
+  $('f-tipo').value = p.tipo || 'cena';
+  $('f-titolo').value = p.titolo || '';
+  $('f-data').value = p.data || ymd(new Date());
+  const da = p.da != null ? p.da : 19;
+  $('f-da').value = String(Math.min(da, 23));
+  $('f-a').value = String(p.a != null ? p.a : Math.min(da + 2, 24));
+  $('f-sett').checked = !!p.settimanale;
+  $('f-elimina').hidden = !formId;
+  $('f-err').hidden = true;
+  aggiornaCampiForm();
+  $('form-modale').hidden = false;
+  $('f-tipo').focus();
+}
+const chiudiForm = () => { $('form-modale').hidden = true; };
+$('f-annulla').onclick = chiudiForm;
+$('form-modale').addEventListener('click', (e) => { if (e.target === $('form-modale')) chiudiForm(); });
+$('aggiungi').onclick = () => apriForm({ data: ymd(new Date()) });
+
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const tipo = $('f-tipo').value;
+  const t = TIPI[tipo];
+  const ev = {
+    data: $('f-data').value,
+    tipo,
+    da: t.giorno ? 0 : Number($('f-da').value),
+    a: t.giorno ? 24 : Number($('f-a').value),
+    titolo: tipo === 'marghe' ? '' : $('f-titolo').value.trim().slice(0, 60),
+    settimanale: $('f-sett').checked
+  };
+  const errore = (m) => { $('f-err').textContent = m; $('f-err').hidden = false; };
+  if (!ev.data) return errore('Scegli un giorno 📅');
+  if (ev.a <= ev.da) return errore('L\'ora di fine deve essere dopo quella di inizio ⏰');
+  if (tipo === 'custom' && !ev.titolo) return errore('Dai un nome all\'impegno ✏️');
+  if (copreCaffe(ev, daYmd(ev.data).getDay())) { chiudiForm(); return slotDiGiorgio(); }
+
+  const eraMarghe = formId && Store.eventi[formId] && Store.eventi[formId].tipo === 'marghe';
+  try {
+    await Store.salva(formId, ev);
+  } catch (err) {
+    console.error(err);
+    return errore('Non sono riuscito a salvare 😢 Riprova.');
+  }
+  chiudiForm();
+  if (tipo === 'marghe' && !eraMarghe) effettoMarghe();
+  // porta la vista sul giorno salvato
+  riferimento = daYmd(ev.data);
+  disegna();
+};
+$('f-elimina').onclick = async () => {
+  if (!formId) return;
+  try { await Store.elimina(formId); chiudiForm(); } catch (err) { console.error(err); $('f-err').textContent = 'Non sono riuscito a eliminare 😢'; $('f-err').hidden = false; }
+};
+
+// ---- Click sul calendario ----
+$('cal').addEventListener('click', (e) => {
+  if (e.target.closest('[data-az]')) { e.stopPropagation(); tentaCaffe(); return; }
+  const evEl = e.target.closest('[data-id]');
+  if (evEl) {
+    const ev = Store.eventi[evEl.dataset.id];
+    if (!ev) return;
+    if (ev.tipo === 'marghe') modaleMarghe(evEl.dataset.id); else apriForm({ id: evEl.dataset.id, ...ev });
+    return;
+  }
+  if (e.target.closest('[data-caffe]')) { apriModale(); return; }
+  const g = e.target.closest('.giorno');
+  if (g) {
+    const y = e.clientY - g.getBoundingClientRect().top;
+    apriForm({ data: g.dataset.data, da: ORA_MIN + Math.floor(y / PX_ORA) });
+    return;
+  }
+  const c = e.target.closest('.cella[data-data]');
+  if (c) apriForm({ data: c.dataset.data });
 });
-$('cal').addEventListener('click', (e) => { if (e.target.closest('[data-caffe]')) apriModale(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { chiudiModale(); chiudiForm(); chiudiEgg(); }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-caffe], [data-id]')) { e.preventDefault(); e.target.click(); }
+});
 
 // ---- Effetti (canvas) ----
 const canvas = $('fx'), ctx = canvas.getContext('2d');
@@ -200,10 +493,10 @@ function coriandoli(n) {
   });
   avvia();
 }
-function pioggiaEmoji(n) {
+function pioggiaEmoji(n, lista = EMOJI_FX) {
   if (ridotto) return;
   for (let i = 0; i < n; i++) particelle.push({
-    e: EMOJI_FX[i % EMOJI_FX.length], x: Math.random() * innerWidth, y: -30 - Math.random() * 400,
+    e: lista[i % lista.length], x: Math.random() * innerWidth, y: -30 - Math.random() * 400,
     vx: (Math.random() - .5) * 1.5, vy: 2 + Math.random() * 3, g: .02, s: 22 + Math.random() * 18, r: 0, vr: (Math.random() - .5) * .1, vita: 400
   });
   avvia();
@@ -238,7 +531,14 @@ function frame() {
 })();
 
 // ---- Avvio ----
+function aggiornaTutto() {
+  disegna();
+  aggiornaStato();
+  $('modo').textContent = Store.modo === 'cloud'
+    ? '☁️ Calendario condiviso con tutti'
+    : '💾 Modalità locale: le modifiche restano su questo dispositivo';
+}
 $('anno').textContent = new Date().getFullYear();
-disegna();
-aggiornaStato();
+aggiornaTutto();
+Store.init(aggiornaTutto);
 setInterval(aggiornaStato, 30000);

@@ -39,16 +39,19 @@
       </div>
     </div>
 
+    <div class="azione-top"><button id="aggiungi" class="primario">＋ Aggiungi impegno</button></div>
+
     <section id="cal" class="cal"></section>
 
     <ul class="legenda">
       <li><span class="dot lavoro"></span> 💼 Al lavoro (lun–ven, 9–18)</li>
       <li><span class="dot libero"></span> 🌿 Disponibile</li>
-      <li><span class="dot caffe"></span> ☕ Caffè con Giorgio (ogni sabato mattina)</li>
+      <li><span class="dot caffe"></span> ☕ Caffè con Giorgio (ogni sabato mattina, intoccabile)</li>
+      <li><span class="dot impegno"></span> 📌 Impegni extra</li>
     </ul>
   </main>
 
-  <footer>Fatto con 💛 per Enrico — <span id="anno"></span></footer>
+  <footer>Fatto con 💛 per Enrico — <span id="anno"></span><br><small id="modo"></small></footer>
 
   <div id="modale" class="modale" hidden>
     <div class="modale-box" role="dialog" aria-modal="true" aria-labelledby="m-titolo">
@@ -59,7 +62,39 @@
     </div>
   </div>
 
+  <div id="form-modale" class="modale" hidden>
+    <form id="form" class="modale-box form-box" aria-labelledby="f-titolo-h">
+      <h3 id="f-titolo-h">Nuovo impegno</h3>
+      <label>Tipo
+        <select id="f-tipo"></select>
+      </label>
+      <label>Titolo <small>(facoltativo)</small>
+        <input id="f-titolo" maxlength="60" placeholder="Es. con i ragazzi">
+      </label>
+      <label>Giorno
+        <input id="f-data" type="date" required>
+      </label>
+      <div id="f-ore" class="riga">
+        <label>Dalle <select id="f-da"></select></label>
+        <label>Alle <select id="f-a"></select></label>
+      </div>
+      <label class="check"><input id="f-sett" type="checkbox"> Ripeti ogni settimana</label>
+      <p id="f-err" class="errore-form" hidden></p>
+      <div class="riga bottoni">
+        <button type="submit" class="primario">Salva</button>
+        <button type="button" id="f-elimina" class="pericolo" hidden>Elimina</button>
+        <button type="button" id="f-annulla">Annulla</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="egg" class="modale egg" hidden>
+    <div id="egg-box" class="modale-box"></div>
+  </div>
+
   <canvas id="fx" aria-hidden="true"></canvas>
+  <script src="config.js"></script>
+  <script src="store.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
