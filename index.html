@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Il mio Enrico 💛 — Quando è libero?</title>
+  <meta name="description" content="Il calendario di Enrico: quando è al lavoro, quando è libero e il caffè del sabato con Giorgio!">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>☕</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Fredoka:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="floaters" aria-hidden="true"></div>
+
+  <header class="hero">
+    <h1>Il mio Enrico <span class="beat">💛</span></h1>
+    <p class="sub">Il calendario ufficiale (e molto serio) della sua disponibilità</p>
+    <div id="stato" class="stato" role="status" aria-live="polite"></div>
+    <div id="countdown" class="countdown"></div>
+  </header>
+
+  <div id="banner" class="banner" hidden>
+    ☕🥐 <strong>È sabato mattina!</strong> Enrico e Giorgio stanno facendo colazione insieme! 🥐☕
+  </div>
+
+  <main>
+    <div class="toolbar">
+      <div class="nav">
+        <button id="prev" aria-label="Precedente">‹</button>
+        <button id="oggi">Oggi</button>
+        <button id="next" aria-label="Successivo">›</button>
+      </div>
+      <h2 id="titolo" class="titolo"></h2>
+      <div class="vista" role="tablist">
+        <button id="v-sett" class="attivo" role="tab">Settimana</button>
+        <button id="v-mese" role="tab">Mese</button>
+      </div>
+    </div>
+
+    <section id="cal" class="cal"></section>
+
+    <ul class="legenda">
+      <li><span class="dot lavoro"></span> 💼 Al lavoro (lun–ven, 9–18)</li>
+      <li><span class="dot libero"></span> 🌿 Disponibile</li>
+      <li><span class="dot caffe"></span> ☕ Caffè con Giorgio (ogni sabato mattina)</li>
+    </ul>
+  </main>
+
+  <footer>Fatto con 💛 per Enrico — <span id="anno"></span></footer>
+
+  <div id="modale" class="modale" hidden>
+    <div class="modale-box" role="dialog" aria-modal="true" aria-labelledby="m-titolo">
+      <div class="tazza grande" aria-hidden="true"><span class="vapore"></span><span class="vapore v2"></span><span class="vapore v3"></span>☕</div>
+      <h3 id="m-titolo">L'evento più importante della settimana 💛</h3>
+      <p id="m-frase"></p>
+      <button id="m-chiudi">Non vedo l'ora! ✨</button>
+    </div>
+  </div>
+
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <script src="script.js"></script>
+</body>
+</html>
